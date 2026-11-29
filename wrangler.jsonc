@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "attrack",
+  "name": "attrack-app",
+"workers_dev": true,
   "main": "worker/index.js",
   "compatibility_date": "2025-09-01",
   "assets": {

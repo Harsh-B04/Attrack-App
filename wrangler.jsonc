@@ -18,7 +18,8 @@
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [{ "binding": "SNAPS", "bucket_name": "attrack-snaps" }],
+  // Cloud copies of question images are off. To turn them on later, create an R2 bucket called
+  // attrack-snaps and add:  "r2_buckets": [{ "binding": "SNAPS", "bucket_name": "attrack-snaps" }],
   "ai": { "binding": "AI" },
   "vars": {
     "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",

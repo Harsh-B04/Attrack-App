@@ -108,7 +108,7 @@ export function Snap({ id }) {
   return (
     <div class="page">
       <header class="page-h">
-        <div><h1>Question snapshots</h1><p class="dim">{test.title || test.exam} · draw a box around each question once. Images stay on this device.</p></div>
+        <div><h1>Question snapshots</h1><p class="dim">{test.title || test.exam} · draw a box around each question once. Images are saved on this device.</p></div>
         <div class="row-btns">
           <a class="btn" href={`#/test/${id}`}>Cancel</a>
           <button class="btn btn-p" disabled={!doc || !done || !!busy} onClick={save}>{busy || `Save ${done} image${done === 1 ? '' : 's'}`}</button>
@@ -171,7 +171,7 @@ async function loadSnap(id, n, i, shareId, v) {
   const key = `snap:${id}:${n}:${i}`;
   const e = await db.get(key);
   if (e?.blob && e.v === v) return e.blob;
-  if (getState().user) {
+  if (getState().user && getState().features.cloudImages) {
     const r = await fetch(`/api/snap/${id}/${n}/${i}?v=${v || 0}`, { credentials: 'same-origin' });
     if (r.ok) { const b = await r.blob(); db.set(key, { v, blob: b }); return b; }
   }

@@ -14,6 +14,8 @@ export default {
     try {
       if (req.method !== 'GET' && !sameOrigin(req, url)) return err(403, 'Cross-site request blocked');
       const route = `${req.method} ${url.pathname}`;
+      // question images need the optional R2 bucket; without it these routes simply say no
+      if (!env.SNAPS && /^\/api\/(snap|share\/[a-f0-9]{32}\/snap)\//.test(url.pathname)) return err(404, 'Cloud images are turned off');
       const sn = url.pathname.match(/^\/api\/snap\/([\w-]{1,100})\/(\d{1,3})\/([01])$/);
       if (sn && req.method === 'PUT') return await withUser(req, env, (u) => putSnap(req, env, u, sn));
       if (sn && req.method === 'GET') return await withUser(req, env, (u) => snapResponse(env, `u/${u.id}/${sn[1]}/${sn[2]}-${sn[3]}.webp`, 'private, max-age=86400'));
@@ -98,8 +100,9 @@ function getSid(req) {
 const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name });
 
 async function me(req, env) {
-  const res = await withUser(req, env, (u) => json({ user: publicUser(u) }));
-  return res.status === 401 ? json({ user: null }) : res;
+  const features = { cloudImages: !!env.SNAPS };
+  const res = await withUser(req, env, (u) => json({ user: publicUser(u), features }));
+  return res.status === 401 ? json({ user: null, features }) : res;
 }
 
 async function withUser(req, env, fn) {
@@ -357,6 +360,7 @@ async function shareSnap(env, [, id, n, i]) {
 }
 
 async function deletePrefix(env, prefix) {
+  if (!env.SNAPS) return;
   let cursor;
   do {
     const list = await env.SNAPS.list({ prefix, cursor });

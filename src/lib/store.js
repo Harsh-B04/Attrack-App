@@ -11,6 +11,7 @@ const state = {
   settings: { name: '', theme: 'dark', autoAdvance: true, updatedAt: 0 },
   ranks: { data: {}, updatedAt: 0 },
   presets: { list: [], updatedAt: 0 },
+  features: { cloudImages: false },
   session: null,
   user: null,
   sync: { status: 'off' },
@@ -86,7 +87,8 @@ export async function init() {
   state.ready = true;
   emit();
   try {
-    const { user } = await api('/api/me');
+    const { user, features } = await api('/api/me');
+    if (features) state.features = features;
     if (user) setUser(user); else { state.sync = { status: 'off' }; emit(); }
   } catch (e) {
     state.sync = { status: e.status === 401 ? 'off' : 'offline' };
@@ -238,7 +240,7 @@ export const snapsPending = (id) => !!meta.snapDirty?.[id];
 let uploading = null;
 export const uploadSnaps = () => (uploading ||= doUpload().finally(() => { uploading = null; }));
 async function doUpload() {
-  if (!state.user) return;
+  if (!state.user || !state.features.cloudImages) return; // images stay on this device
   for (const id of Object.keys(meta.snapDirty || {})) {
     const t = state.tests[id];
     const list = t && !t.deleted && t.snaps ? Object.entries(t.snaps).flatMap(([n, parts]) => parts.map((_, i) => [n, i])) : [];

@@ -79,6 +79,7 @@ export const Sections = ({ list, title = 'Sections' }) => (
 function ShareModal({ open, onClose, a, list, snaps }) {
   const user = useStore((s) => s.user);
   const [withSnaps, setWithSnaps] = useState(false);
+  const cloudImages = useStore((s) => s.features.cloudImages);
   const [showName, setShowName] = useState(false);
   const [days, setDays] = useState(30);
   const [busy, setBusy] = useState(false);
@@ -111,7 +112,7 @@ function ShareModal({ open, onClose, a, list, snaps }) {
           <div class="stack">
             <p class="dim">Creates a read-only copy: scores, charts, tips, sections and topics. Your answer key, your email and the question paper are never included.</p>
             <label class="check"><input type="checkbox" checked={showName} onChange={(e) => setShowName(e.target.checked)} /> Show my name on the report</label>
-            {snaps && <label class="check"><input type="checkbox" checked={withSnaps} onChange={(e) => setWithSnaps(e.target.checked)} /> Include images of the questions I got wrong or skipped</label>}
+            {snaps && cloudImages && <label class="check"><input type="checkbox" checked={withSnaps} onChange={(e) => setWithSnaps(e.target.checked)} /> Include images of the questions I got wrong or skipped</label>}
             {withSnaps && <p class="dim small">Question papers from coaching institutes are usually their copyright. Share images only with people you'd show the paper to anyway.</p>}
             <div><div class="lbl-t">Link works for</div><Seg value={days} onChange={setDays} options={[[7, '7 days'], [30, '30 days'], [0, 'Until I turn it off']]} /></div>
             <div class="row-btns end"><button class="btn" onClick={close}>Cancel</button><button class="btn btn-p" disabled={busy} onClick={make}>{busy ? 'Creating…' : 'Create link'}</button></div>

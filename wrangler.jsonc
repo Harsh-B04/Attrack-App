@@ -14,7 +14,7 @@
       "binding": "DB",
       "database_name": "attrack",
       // Replace with the id printed by: npx wrangler d1 create attrack
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "a5bc16d4-e083-451c-aaf6-e24a0f0912b1",
       "migrations_dir": "migrations"
     }
   ],

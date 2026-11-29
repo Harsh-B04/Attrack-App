@@ -1,0 +1,10 @@
+{
+  "name": "Attrack",
+  "short_name": "Attrack",
+  "description": "Mock tests that show how you take a test, not only what you scored.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e1116",
+  "theme_color": "#0e1116",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

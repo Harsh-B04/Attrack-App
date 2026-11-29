@@ -4,7 +4,7 @@
 
 Two students can both score 120/300 for completely different reasons. One ran out of time, the other kept changing right answers to wrong ones. A normal mock test can't tell them apart. Attrack records every decision you make during the test and turns it into something you can act on.
 
-**Live:** https://attrack.balajiharshw12.workers.dev
+**Live:** https://attrack-app.balajiharshw12.workers.dev/
 
 ![Results page with score, decision quality, tips and pace chart](docs/results.webp)
 

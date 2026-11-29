@@ -1,4 +1,4 @@
-# Attrack 2
+# Attrack 
 
 A mock-test simulator that records how you take a test: time per question, answer changes, confidence, why you skipped, tab switches, and whether your attempts collapsed after a hard patch. It runs on Cloudflare Workers, with D1 for cloud sync and Workers AI for the coach.
 

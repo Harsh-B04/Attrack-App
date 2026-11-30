@@ -11,10 +11,10 @@ export function Badges() {
       <div class="badges">
         {BADGES.map((b) => (
           <div key={b.id} class={cls('badge', !counts[b.id] && 'locked')}>
-            <div class="badge-i">{b.icon}</div>
+            <div class="badge-i" aria-hidden="true">{b.name.split(' ').map((w) => w[0]).join('').slice(0, 2)}</div>
             <strong>{b.name}</strong>
             <p class="dim small">{b.desc}</p>
-            {counts[b.id] ? <span class="pill">×{counts[b.id]}</span> : <span class="pill dim">locked</span>}
+            {counts[b.id] ? <span class="pill on">Earned ×{counts[b.id]}</span> : <span class="pill dim">Not yet</span>}
           </div>
         ))}
       </div>

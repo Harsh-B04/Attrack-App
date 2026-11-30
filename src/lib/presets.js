@@ -19,7 +19,7 @@ export const SKIP_LABEL = Object.fromEntries(SKIP_REASONS);
 
 export const EARLY_REASONS = ['Finished everything', 'Tired', 'Lost motivation', 'Ran out of things I could solve', 'Other'];
 
-export const CONF_LABEL = { high: 'High', medium: 'Medium', low: 'Low', tukka: 'Tukka' };
+export const CONF_LABEL = { high: 'Sure', medium: 'Fairly sure', low: 'Unsure', tukka: 'Tukka' };
 
 export const CAUSES = [['concept', 'Concept gap'], ['calc', 'Calculation slip'], ['misread', 'Misread it'], ['careless', 'Careless'], ['guess', 'Guessed'], ['time', 'Rushed for time']];
 export const CAUSE_LABEL = Object.fromEntries(CAUSES);

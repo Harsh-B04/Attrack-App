@@ -67,7 +67,8 @@ export function toast(msg, tone = 'info') {
 
 export function applyTheme(theme) {
   const root = document.documentElement;
-  if (theme === 'system') delete root.dataset.theme; else root.dataset.theme = theme;
+  root.classList.toggle('light', theme === 'light');
+  root.classList.toggle('dark', theme === 'dark');
   try { localStorage.setItem('attrack-theme', JSON.stringify(theme === 'system' ? null : theme)); } catch {}
 }
 

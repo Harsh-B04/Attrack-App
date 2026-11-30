@@ -5,6 +5,7 @@ import { Card, Stat, Pace } from '../kit.jsx';
 import { Tips, Calibration, Sections, TopicTable, hasOwnTopics } from './Results.jsx';
 import { dur, fmtDate, nOr } from '../../lib/util.js';
 import { SnapImage } from './Snap.jsx';
+import { Logo } from '../App.jsx';
 
 const B = Object.fromEntries(BADGES.map((b) => [b.id, b]));
 
@@ -47,24 +48,27 @@ export function Shared({ id }) {
     <div class="page shared">
       <header class="page-h">
         <div>
-          <div class="brand-sm"><img src="/icon.svg" alt="" width="20" height="20" /> Attrack report</div>
           <h1>{r.title || r.exam}</h1>
           <p class="dim">{r.exam} · {fmtDate(r.date)} · {r.n} questions · {dur(r.timeUsed)}{r.duration ? ` of ${dur(r.duration)}` : ''}{r.sharedBy ? ` · shared by ${r.sharedBy}` : ''}</p>
         </div>
       </header>
-      <div class="stats">
+      <section class="card verdict">
+        <h2 class="label next">The short version</h2>
+        <p class="verdict-t">Scored {r.score} out of {r.maxScore} with {nOr(r.accuracy)}% accuracy and {r.attemptRate}% of questions attempted.{r.tips?.[0] ? ` ${r.tips[0].title}.` : ''}</p>
+      </section>
+      <div class="stats six">
         <Stat label="Score" value={<>{r.score}<small>/{r.maxScore}</small></>} sub={`${r.percent}%`} />
         <Stat label="Accuracy" value={`${nOr(r.accuracy)}%`} sub={`${r.correct} right · ${r.wrong} wrong`} />
         <Stat label="Attempted" value={`${r.attemptRate}%`} sub={`${r.skipped} skipped`} />
-        <Stat label="Decision quality" value={r.decisionQuality} sub="out of 100" />
+        <Stat label="Decision quality" value={<>{r.decisionQuality}<small> /100</small></>} sub="how well they chose what to attempt" tone="ac" />
         {r.predicted !== null && r.predicted !== undefined && <Stat label="Predicted" value={r.predicted} />}
       </div>
-      {r.badges?.length > 0 && <div class="badge-strip">{r.badges.map((b) => B[b] && <span key={b} class="badge-chip" title={B[b].desc}>{B[b].icon} {B[b].name}</span>)}</div>}
+      {r.badges?.length > 0 && <div class="badge-strip">{r.badges.map((b) => B[b] && <span key={b} class="badge-chip" title={B[b].desc}>{B[b].name}</span>)}</div>}
       {r.sections?.length > 0 && <Sections list={r.sections} />}
       {hasOwnTopics(r) && <TopicTable topics={r.topics} />}
       <div class="grid2">
         {r.tips?.length > 0 && <Card title="What to work on"><Tips list={r.tips} /></Card>}
-        <Card title="Pace"><Pace curve={r.curve} total={r.n} seconds={r.duration || r.timeUsed} marks={marks} /></Card>
+        <Card title="Pace" action={<span class="dim small">answers over time vs even pace</span>}><Pace curve={r.curve} total={r.n} seconds={r.duration || r.timeUsed} marks={marks} zone={r.collapse?.at} /></Card>
         <Card title="Confidence vs reality"><Calibration cal={r.calibration} /></Card>
         <Card title="Decisions">
           <div class="kv">
@@ -90,7 +94,10 @@ export function Shared({ id }) {
           ))}
         </Card>
       )}
-      <p class="dim small center">A frozen copy made {fmtDate(state.createdAt)}{state.expiresAt ? `, available until ${fmtDate(state.expiresAt)}` : ''}. <a href="/">Make your own with Attrack</a></p>
+      <footer class="made-with">
+        <a href="/" class="logo"><Logo size={26} /> attrack</a>
+        <p class="dim small">Made with Attrack. A frozen copy made {fmtDate(state.createdAt)}{state.expiresAt ? `, available until ${fmtDate(state.expiresAt)}` : ''}. <a href="/">Track your own mock tests</a></p>
+      </footer>
     </div>
   );
 }

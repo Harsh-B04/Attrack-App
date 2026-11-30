@@ -7,6 +7,7 @@ import { SKIP_REASONS, EARLY_REASONS, CONF_LABEL } from '../../lib/presets.js';
 import { mmss, cls, loadPdf, nav } from '../../lib/util.js';
 import { Icon, Modal, Seg } from '../kit.jsx';
 import { PdfPage } from '../pdf.jsx';
+import { Logo } from '../App.jsx';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 const CONFS = ['high', 'medium', 'low', 'tukka'];
@@ -21,7 +22,7 @@ function Clock({ s, onTimeUp }) {
   }, []);
   const left = X.timeLeft(s);
   useEffect(() => { if (left <= 0 && !s.paused) onTimeUp(); }, [left <= 0, s.sec]);
-  return <span class={cls('clock', left < 300 && 'low')} aria-live="off">{mmss(left)}</span>;
+  return <span class={cls('clock', left < 300 && 'low')} role="timer" aria-live="off">{mmss(left)}</span>;
 }
 
 function QClock({ s }) {
@@ -71,7 +72,7 @@ function Paper({ s }) {
   if (s.mode === 'demo') {
     const d = DEMO[s.cur];
     return (
-      <div class="paper-demo">
+      <div class="paper-demo sheet">
         <div class="dim small">Question {q.n}</div>
         <p class="q-text">{d.q}</p>
         <ol class="opts">{d.o.map((o, i) => <li key={i}><b>{LETTERS[i]}.</b> {o}</li>)}</ol>
@@ -86,13 +87,34 @@ function NatInput({ q }) {
   useEffect(() => setV(q.answer ?? ''), [q.n, q.answer]);
   return (
     <form class="nat" onSubmit={(e) => { e.preventDefault(); X.answer(v); }}>
-      <input inputMode="decimal" value={v} onInput={(e) => setV(e.target.value)} onBlur={() => X.answer(v)} placeholder="Type your answer" aria-label="Numeric answer" />
+      <label class="sr-only" for="nat-in">Numeric answer</label>
+      <input id="nat-in" inputMode="decimal" value={v} onInput={(e) => setV(e.target.value)} onBlur={() => X.answer(v)} placeholder="Type your answer" />
       <button class="btn">Save</button>
     </form>
   );
 }
 
+// Question palette. On phones it opens as a sheet from the bottom bar.
+function Palette({ s, inSec, onPick }) {
+  return (
+    <>
+      <div class="palette" role="list">
+        {s.questions.map((x, i) => inSec(x) && (
+          <button key={x.n} role="listitem" onClick={() => onPick(i)}
+            aria-label={`Question ${x.n}${x.answer !== null ? ', answered' : x.visits ? ', seen' : ''}${x.flag ? ', flagged' : ''}`}
+            class={cls('pq', i === s.cur && 'cur', x.answer !== null ? (x.conf === 'tukka' ? 'guess' : 'done') : x.visits ? 'seen' : '', x.flag && 'flag')}>{x.n}</button>
+        ))}
+      </div>
+      <div class="legend small">
+        <span><i class="lg lg-done" />Answered</span><span><i class="lg lg-guess" />Tukka</span>
+        <span><i class="lg lg-seen" />Seen, no answer</span><span><i class="lg lg-flag" />Flagged</span>
+      </div>
+    </>
+  );
+}
+
 function Panel({ s, onSubmit, onNextSection }) {
+  const [sheet, setSheet] = useState(false);
   const q = s.questions[s.cur];
   const last = s.questions.length - 1;
   const secs = X.sections(s);
@@ -100,6 +122,8 @@ function Panel({ s, onSubmit, onNextSection }) {
   const sec = secs.length > 1 ? secs[k] : null;
   const endOfSec = s.config.sectional && sec && q.n === sec.to && k < secs.length - 1;
   const inSec = (x) => !sec || (x.n >= sec.from && x.n <= sec.to);
+  const answered = s.questions.filter((x) => x.answer !== null && inSec(x)).length;
+  const total = s.questions.filter(inSec).length;
   const pick = (L) => {
     if (q.type === 'msq') {
       const cur = new Set(q.answer || '');
@@ -107,24 +131,31 @@ function Panel({ s, onSubmit, onNextSection }) {
       X.answer([...cur].join(''));
     } else X.answer(q.answer === L ? null : L);
   };
+  const neg = q.type !== 'mcq' && s.config.negMcqOnly ? 0 : fmtMark(Math.abs(q.neg));
+  const next = endOfSec
+    ? <button class="btn btn-p nx" onClick={onNextSection}>Next section</button>
+    : s.cur < last ? <button class="btn btn-p nx" onClick={() => X.go(s.cur + 1)}>Save &amp; next <Icon name="right" size={16} /></button>
+    : <button class="btn btn-p nx" onClick={onSubmit}>Save &amp; submit</button>;
   return (
-    <aside class="panel">
-      <div class="panel-sec">
-        <div class="q-head">
-          <h2>Question {q.n}</h2>
-          <span class="pill">+{fmtMark(q.pos)} / {q.type !== 'mcq' && s.config.negMcqOnly ? 0 : fmtMark(q.neg)}</span>
-        </div>
-        <div class="q-sub"><Seg small value={q.type} onChange={X.setType} options={[['mcq', 'MCQ'], ['msq', 'MSQ'], ['nat', 'Numeric']]} /><QClock s={s} /></div>
+    <aside class="panel" aria-label="Answer panel">
+      <div class="panel-sec q-head">
+        <div class="q-no"><strong>Q{q.n}</strong><span>of {s.questions.length}</span></div>
+        <span class="marks">+{fmtMark(q.pos)} · −{neg}</span>
+        <button class={cls('flag-btn', q.flag && 'on')} onClick={X.toggleFlag} aria-pressed={q.flag} aria-label={q.flag ? 'Remove flag' : 'Flag for review'}><Icon name="flag" size={18} /></button>
+      </div>
+      <div class="panel-sec q-sub">
+        <span class="dim">Question type</span>
+        <Seg small value={q.type} onChange={X.setType} options={[['mcq', 'MCQ'], ['msq', 'MSQ'], ['nat', 'Numeric']]} />
       </div>
 
       <div class="panel-sec">
-        <h4>Answer {q.type === 'msq' && <span class="dim">(select all that apply)</span>}</h4>
+        <h4>Answer {q.type === 'msq' && <span class="dim">· select all that apply</span>}</h4>
         {q.type === 'nat' ? <NatInput q={q} /> : (
           <div class="opts-grid">
             {LETTERS.map((L) => <button key={L} class={cls('opt', (q.answer || '').includes(L) && 'on')} onClick={() => pick(L)} aria-pressed={(q.answer || '').includes(L)}>{L}</button>)}
           </div>
         )}
-        {q.answer !== null && <button class="link small" onClick={() => X.answer(null)}>Clear answer</button>}
+        {q.answer !== null && <button class="link small clear" onClick={() => X.answer(null)}>Clear answer</button>}
       </div>
 
       <div class="panel-sec">
@@ -136,39 +167,26 @@ function Panel({ s, onSubmit, onNextSection }) {
 
       {q.answer === null && (
         <div class="panel-sec">
-          <h4>Why skip? <span class="dim">(optional)</span></h4>
-          <div class="chips chips-sm">
-            {SKIP_REASONS.map(([k, l]) => <button key={k} class={cls('chip', q.skip === k && 'on')} onClick={() => X.skipReason(k)}>{l}</button>)}
+          <h4>Why skip? <span class="dim">· optional</span></h4>
+          <div class="chips chips-sm skip-chips">
+            {SKIP_REASONS.map(([k, l]) => <button key={k} class={cls('chip', q.skip === k && 'on')} aria-pressed={q.skip === k} onClick={() => X.skipReason(k)}>{l}</button>)}
           </div>
-          {q.skip === 'other' && <input class="mt" value={q.skipNote} onInput={(e) => X.skipReason('other', e.target.value)} placeholder="What made you skip?" maxLength={120} />}
+          {q.skip === 'other' && <input class="mt" aria-label="Skip reason" value={q.skipNote} onInput={(e) => X.skipReason('other', e.target.value)} placeholder="What made you skip?" maxLength={120} />}
         </div>
       )}
 
       <div class="panel-sec nav-row">
-        <button class="btn" onClick={() => X.go(s.cur - 1)} disabled={s.cur === 0} aria-label="Previous"><Icon name="left" /></button>
-        <button class={cls('btn', q.flag && 'btn-warn')} onClick={X.toggleFlag} aria-pressed={q.flag}><Icon name="flag" size={16} /> {q.flag ? 'Flagged' : 'Flag'}</button>
-        {endOfSec ? <button class="btn btn-p" onClick={onNextSection}>Next section</button>
-          : s.cur < last ? <button class="btn btn-p" onClick={() => X.go(s.cur + 1)}>Next <Icon name="right" size={16} /></button>
-          : <button class="btn btn-p" onClick={onSubmit}>Submit</button>}
+        <button class="btn pv" onClick={() => X.go(s.cur - 1)} disabled={s.cur === 0} aria-label="Previous question"><Icon name="left" /> <span>Prev</span></button>
+        <button class="btn pal-btn" onClick={() => setSheet(true)} aria-label={`Question palette, ${answered} of ${total} answered`}><Icon name="grid" size={16} /> {answered}/{total}</button>
+        {next}
       </div>
 
-      <div class="panel-sec">
-        {secs.length > 1 && (
-          <div class="sec-tabs">
-            {secs.map((x, j) => (
-              <button key={j} class={cls('sec-tab', j === k && 'on', s.config.sectional && j < k && 'done')} disabled={s.config.sectional && j !== k} onClick={() => X.go(x.from - 1)}>
-                <span>{x.name}</span><small>{s.questions.filter((y) => y.n >= x.from && y.n <= x.to && y.answer !== null).length}/{x.to - x.from + 1}</small>
-              </button>
-            ))}
-          </div>
-        )}
-        <div class="palette" role="list">
-          {s.questions.map((x, i) => inSec(x) && (
-            <button key={x.n} role="listitem" onClick={() => X.go(i)} aria-label={`Question ${x.n}`}
-              class={cls('pq', i === s.cur && 'cur', x.answer !== null ? (x.conf === 'tukka' ? 'guess' : 'done') : x.visits ? 'seen' : '', x.flag && 'flag')}>{x.n}</button>
-          ))}
+      <div class={cls('panel-sec pal-wrap', sheet && 'open')}>
+        <div class="pal-sheet-h">
+          <h4>All questions · {answered}/{total} answered</h4>
+          <button class="icon-btn" onClick={() => setSheet(false)} aria-label="Close palette"><Icon name="x" /></button>
         </div>
-        <div class="legend small"><span class="sw" style="--c:var(--good)" />Answered<span class="sw" style="--c:var(--guess)" />Guess<span class="sw" style="--c:var(--bad)" />Seen, no answer<span class="sw ring" />Flagged</div>
+        <Palette s={s} inSec={inSec} onPick={(i) => { X.go(i); setSheet(false); }} />
         <p class="dim small kbd-help">Keys: A–D answer · 1–4 confidence · ← → move · F flag</p>
       </div>
     </aside>
@@ -230,27 +248,43 @@ function ExamScreen({ raw }) {
     done(null);
   };
   const [confirmSec, setConfirmSec] = useState(false);
+  const [full, setFull] = useState(false);
 
   const left = s.config.duration - X.elapsed(s);
   const early = left > s.config.duration * 0.1;
   const answered = s.questions.filter((q) => q.answer !== null).length;
   const flagged = s.questions.filter((q) => q.flag).length;
 
+  const secs = X.sections(s);
   return (
     <div class="exam">
       <header class="exam-top">
-        <div class="exam-title"><strong>{s.title || s.exam}</strong><span class="dim small">{s.config.sectional ? `${X.sections(s)[s.sec || 0].name} · ` : ''}{answered}/{s.questions.length} answered</span></div>
-        <Clock s={s} onTimeUp={timeUp} />
+        <div class="exam-title"><Logo size={26} /><strong>{s.title || s.exam}</strong></div>
+        {secs.length > 1 && (
+          <div class="sec-tabs" role="group" aria-label="Sections">
+            {secs.map((x, j) => (
+              <button key={j} class={cls('sec-tab', j === (s.sec || 0) && 'on', s.config.sectional && j < (s.sec || 0) && 'done')} disabled={s.config.sectional && j !== (s.sec || 0)} aria-current={j === (s.sec || 0) ? 'true' : undefined} onClick={() => X.go(x.from - 1)}>
+                <span>{x.name}</span><small>{s.questions.filter((y) => y.n >= x.from && y.n <= x.to && y.answer !== null).length}/{x.to - x.from + 1}</small>
+              </button>
+            ))}
+          </div>
+        )}
+        <div class="time"><span class="time-l">Time left</span><Clock s={s} onTimeUp={timeUp} /></div>
         <div class="exam-actions">
-          {s.mode === 'pdf' && <button class={cls('btn btn-sm', s.follow && 'on')} onClick={() => setFollow(!s.follow)} title="Scroll the PDF to the page that matches the question number">Follow pages</button>}
           {s.paused
-            ? <button class="btn btn-sm btn-p" onClick={X.resume}><Icon name="play" size={14} /> Resume</button>
-            : <button class="btn btn-sm" onClick={X.pause}><Icon name="pause" size={14} /> Pause</button>}
-          <button class="btn btn-sm btn-p" onClick={() => { X.checkpoint(); setSubmitting(true); }}>Submit</button>
+            ? <button class="btn" onClick={X.resume}><Icon name="play" size={14} /> Resume</button>
+            : <button class="btn" onClick={X.pause}><Icon name="pause" size={14} /> Pause</button>}
+          <button class="btn btn-inv" onClick={() => { X.checkpoint(); setSubmitting(true); }}>Submit</button>
         </div>
       </header>
       <div class="exam-body">
-        <div class={cls('paper', s.paused && 'blur')}><Paper s={s} /></div>
+        <div class={cls('paper', s.paused && 'hide', full && 'full')}>
+          <div class="paper-bar">
+            {s.mode === 'pdf' && <button class={cls('btn btn-sm', s.follow && 'on')} aria-pressed={!!s.follow} onClick={() => setFollow(!s.follow)} title="Scroll the PDF to the page that matches the question number">Follow pages</button>}
+            <button class="btn btn-sm full-btn" onClick={() => setFull(!full)} aria-label={full ? 'Exit full screen' : 'Full screen paper'}><Icon name={full ? 'x' : 'expand'} size={16} /></button>
+          </div>
+          <Paper s={s} />
+        </div>
         <Panel s={s} onSubmit={() => setSubmitting(true)} onNextSection={() => setConfirmSec(true)} />
         {s.paused && (
           <div class="pause-cover">

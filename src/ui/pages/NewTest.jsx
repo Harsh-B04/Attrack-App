@@ -3,7 +3,7 @@ import { buildQuestions } from '../../lib/presets.js';
 import { BUILT_IN, GROUPS, withRanges, totalCount, cleanPreset, GATE_BRANCHES, gateSubjects, SUBJECTS } from '../../presets/index.js';
 import { DEMO, DEMO_SECTIONS, demoKey } from '../../lib/demo.js';
 import { start } from '../../lib/exam.js';
-import { getState, toast, useStore, savePresets } from '../../lib/store.js';
+import { getState, toast, useStore, savePresets, useAnalyses } from '../../lib/store.js';
 import * as db from '../../lib/db.js';
 import { loadPdf, nav, download, cls } from '../../lib/util.js';
 import { Card, Seg, Icon } from '../kit.jsx';
@@ -34,6 +34,7 @@ export function NewTest() {
   const [busy, setBusy] = useState(false);
   const [branch, setBranch] = useState('ME');
   const preset = all.find((p) => p.id === presetId);
+  const past = useAnalyses().filter((a) => !a.pending && a.exam === (exam.trim() || 'Custom') && a.maxScore).slice(-5);
 
   const pick = (p) => {
     setPresetId(p.id);
@@ -127,120 +128,152 @@ export function NewTest() {
     nav('/exam');
   };
 
-  return (
-    <div class="page narrow">
-      <header class="page-h"><div><h1>New test</h1><p class="dim">Pick your exam. Presets fill in the sections, timing and marking.</p></div></header>
-      {session && <div class="banner warn"><span>Starting a new test will replace the one in progress.</span></div>}
-      <form onSubmit={begin} class="stack">
-        <Card title="Question paper">
-          <Seg value={mode} onChange={setMode} options={[['pdf', 'Upload PDF'], ['paper', 'My own paper'], ['demo', 'Try the demo']]} />
-          {mode === 'pdf' && (
-            <label class="drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); onFile(e.dataTransfer.files[0]); }}>
-              <input type="file" accept="application/pdf" hidden onChange={(e) => onFile(e.target.files[0])} />
-              <Icon name="upload" size={22} />
-              <span>{busy ? 'Reading…' : pdf ? `${pdf.name} (${pdf.pages} pages)` : 'Drop a PDF here or click to choose'}</span>
-              <small class="dim">It stays on this device. It is never uploaded.</small>
-            </label>
-          )}
-          {mode === 'paper' && <p class="dim">Use a printed paper or one on another screen. Attrack runs the timer and records your answers and behaviour.</p>}
-          {demo && <p class="dim">{DEMO.length} short questions in two sections, 10 minutes, key already filled in. Good for seeing what the results look like.</p>}
-        </Card>
+  const range = past.length ? (() => {
+    const v = past.map((a) => (a.score / a.maxScore) * maxMarks);
+    const r = (x) => Math.round(x);
+    return `${r(Math.min(...v))}–${r(Math.max(...v))}`;
+  })() : null;
+  const SOURCES = [['pdf', 'Upload a PDF', 'The paper shows next to the answer panel. It never leaves this device.'], ['paper', 'My own paper', 'Printed, or open on another screen. Attrack runs the clock and records answers.'], ['demo', 'Try the demo', '8 short questions, 10 minutes, key filled in. See what a report looks like.']];
 
-        {!demo && (
-          <Card title="Exam pattern" action={
-            <div class="row-btns">
-              <button type="button" class="btn btn-sm" onClick={saveMine}>{presetId.startsWith('my-') ? 'Update preset' : 'Save as my preset'}</button>
-              <button type="button" class="btn btn-sm" onClick={exportPreset}>Export</button>
-              <label class="btn btn-sm">Import<input type="file" accept=".json,application/json" hidden onChange={(e) => { importPreset(e.target.files[0]); e.target.value = ''; }} /></label>
-            </div>}>
-            {GROUPS.map((g) => {
-              const list = all.filter((p) => p.group === g);
-              return list.length ? (
-                <div key={g}>
-                  <div class="preset-group">{g === 'Mine' ? 'My presets' : g}</div>
-                  <div class="chips">{list.map((p) => <button type="button" key={p.id} class={cls('chip', presetId === p.id && 'on')} onClick={() => pick(p)}>{p.name}</button>)}</div>
-                </div>
-              ) : null;
-            })}
-            {preset?.note && <p class="note">{preset.note}</p>}
-            {presetId === 'gate' && (
-              <label style="max-width:260px">GATE paper (for topic lists)
-                <select value={branch} onChange={(e) => setBranch(e.target.value)}>{Object.keys(GATE_BRANCHES).map((b) => <option key={b}>{b}</option>)}</select>
+  return (
+    <div class="page">
+      <header class="page-h"><div><h1>New test</h1><p class="dim">Set it up once. Presets fill in the sections, timing and marking.</p></div></header>
+      {session && <div class="banner warn"><span>Starting a new test will replace the one in progress.</span></div>}
+      <form onSubmit={begin} class="setup">
+        <ol class="steps-col">
+          <li class="step">
+            <h2 class="step-h"><i>1</i>Paper source</h2>
+            <div class="src-cards" role="radiogroup" aria-label="Paper source">
+              {SOURCES.map(([v, t, d]) => (
+                <button type="button" key={v} role="radio" aria-checked={mode === v} class={cls('src', mode === v && 'on')} onClick={() => setMode(v)}>
+                  <strong>{t}</strong><span>{d}</span>
+                </button>
+              ))}
+            </div>
+            {mode === 'pdf' && (
+              <label class="drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); onFile(e.dataTransfer.files[0]); }}>
+                <input type="file" accept="application/pdf" hidden onChange={(e) => onFile(e.target.files[0])} />
+                <Icon name="upload" size={22} />
+                <span>{busy ? 'Reading…' : pdf ? `${pdf.name} (${pdf.pages} pages)` : 'Drop a PDF here or click to choose'}</span>
               </label>
             )}
-            {preset?.checked && <p class="dim small">Pattern checked {preset.checked}. Exams change their pattern; edit anything below if yours differs.</p>}
-            {presetId.startsWith('my-') && <button type="button" class="link small" onClick={deleteMine}>Delete this preset</button>}
+          </li>
 
-            <div class="form-grid">
-              <label>Exam name<input value={exam} onInput={(e) => setExam(e.target.value)} maxLength={40} required /></label>
-              <label>Title (optional)<input value={title} onInput={(e) => setTitle(e.target.value)} placeholder="e.g. Mock 3 from my test series" maxLength={80} /></label>
-            </div>
-
-            <div class="stack">
-              <div class="card-h">
-                <h4 style="margin:0">Sections · {count} questions · {totalMin} min</h4>
-                <label class="check"><input type="checkbox" checked={sectional} onChange={(e) => toggleSectional(e.target.checked)} /> Each section has its own timer (locks when time ends)</label>
+          {!demo && (
+            <li class="step">
+              <h2 class="step-h"><i>2</i>Exam preset</h2>
+              <div class="preset-rows">
+                {GROUPS.map((g) => {
+                  const list = all.filter((p) => p.group === g);
+                  return list.length ? (
+                    <div key={g} class="preset-row">
+                      <div class="preset-group">{g === 'Mine' ? 'My presets' : g}</div>
+                      <div class="chips">{list.map((p) => <button type="button" key={p.id} aria-pressed={presetId === p.id} class={cls('chip', presetId === p.id && 'on')} onClick={() => pick(p)}>{p.name}</button>)}</div>
+                    </div>
+                  ) : null;
+                })}
               </div>
-              <table class="tbl">
-                <thead><tr><th>Section</th><th>Questions</th>{sectional && <th>Minutes</th>}<th /></tr></thead>
-                <tbody>
-                  {sections.map((s, i) => (
-                    <tr key={i}>
-                      <td><input value={s.name} onInput={(e) => setSec(i, 'name', e.target.value)} maxLength={40} aria-label="Section name" /></td>
-                      <td><input type="number" min="1" max="300" value={s.count} onInput={(e) => setSec(i, 'count', e.target.value)} aria-label="Questions" /></td>
-                      {sectional && <td><input type="number" min="1" max="600" value={s.minutes} onInput={(e) => setSec(i, 'minutes', e.target.value)} aria-label="Minutes" /></td>}
-                      <td>{sections.length > 1 && <button type="button" class="icon-btn" aria-label="Remove section" onClick={() => setSections(sections.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              {preset?.note && <p class="note">{preset.note}</p>}
+              {presetId === 'gate' && (
+                <label style="max-width:260px">GATE paper (for topic lists)
+                  <select value={branch} onChange={(e) => setBranch(e.target.value)}>{Object.keys(GATE_BRANCHES).map((b) => <option key={b}>{b}</option>)}</select>
+                </label>
+              )}
+              {preset?.checked && <p class="dim small">Pattern checked {preset.checked}. Exams change their pattern; edit anything below if yours differs.</p>}
+              <div class="form-grid">
+                <label>Exam name<input value={exam} onInput={(e) => setExam(e.target.value)} maxLength={40} required /></label>
+                <label>Test name (optional)<input value={title} onInput={(e) => setTitle(e.target.value)} placeholder="e.g. Mock 3 from my test series" maxLength={80} /></label>
+              </div>
+              <div class="row-btns">
+                <button type="button" class="btn btn-sm" onClick={exportPreset}>Export preset</button>
+                <label class="btn btn-sm">Import preset<input type="file" accept=".json,application/json" hidden onChange={(e) => { importPreset(e.target.files[0]); e.target.value = ''; }} /></label>
+                {presetId.startsWith('my-') && <button type="button" class="link small" onClick={deleteMine}>Delete this preset</button>}
+              </div>
+            </li>
+          )}
+
+          {!demo && (
+            <li class="step">
+              <h2 class="step-h"><i>3</i>Sections <span class="dim">· {count} questions · {totalMin} min</span></h2>
+              <label class="switch"><input type="checkbox" role="switch" checked={sectional} onChange={(e) => toggleSectional(e.target.checked)} /><span class="sw-track" aria-hidden="true" /> Separate timers <span class="dim">· each section locks when its time ends</span></label>
+              <div class="tbl-wrap">
+                <table class="tbl">
+                  <thead><tr><th>Section</th><th>Questions</th>{sectional && <th>Minutes</th>}<th /></tr></thead>
+                  <tbody>
+                    {sections.map((s, i) => (
+                      <tr key={i}>
+                        <td><input value={s.name} onInput={(e) => setSec(i, 'name', e.target.value)} maxLength={40} aria-label="Section name" /></td>
+                        <td><input type="number" min="1" max="300" value={s.count} onInput={(e) => setSec(i, 'count', e.target.value)} aria-label="Questions" /></td>
+                        {sectional && <td><input type="number" min="1" max="600" value={s.minutes} onInput={(e) => setSec(i, 'minutes', e.target.value)} aria-label="Minutes" /></td>}
+                        <td>{sections.length > 1 && <button type="button" class="icon-btn" aria-label="Remove section" onClick={() => setSections(sections.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <div class="row-btns">
                 <button type="button" class="btn btn-sm" onClick={() => setSections([...sections, { name: `Section ${sections.length + 1}`, count: 10, ...(sectional ? { minutes: 20 } : {}) }])}><Icon name="plus" size={14} /> Add section</button>
                 {!sectional && <label class="inline-form" style="gap:8px;align-items:center">Total time (minutes)<input type="number" min="1" max="600" style="width:90px" value={minutes} onInput={(e) => setMinutes(Math.max(1, +e.target.value || 1))} /></label>}
               </div>
-            </div>
+            </li>
+          )}
 
-            <details class="rules">
-              <summary>Marking rules ({rules.length}) · max {maxMarks} marks</summary>
-              <table class="tbl">
-                <thead><tr><th>From Q</th><th>To Q</th><th>Right</th><th>Wrong</th><th>Type</th><th /></tr></thead>
-                <tbody>
-                  {rules.map((r, i) => (
-                    <tr key={i}>
-                      <td><input type="number" min="1" value={r.from} onInput={(e) => setRule(i, 'from', e.target.value)} /></td>
-                      <td><input type="number" min="1" value={r.to} onInput={(e) => setRule(i, 'to', e.target.value)} /></td>
-                      <td><input type="number" step="any" value={+(+r.pos).toFixed(3)} onInput={(e) => setRule(i, 'pos', e.target.value)} /></td>
-                      <td><input type="number" step="any" max="0" value={+(+r.neg).toFixed(3)} onInput={(e) => setRule(i, 'neg', e.target.value)} /></td>
-                      <td><select value={r.type} onChange={(e) => setRule(i, 'type', e.target.value)}>{TYPES.map(([v, l]) => <option value={v}>{l}</option>)}</select></td>
-                      <td><button type="button" class="icon-btn" aria-label="Remove rule" onClick={() => setRules(rules.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {!demo && (
+            <li class="step">
+              <h2 class="step-h"><i>4</i>Marking <span class="dim">· max {maxMarks} marks</span></h2>
+              <div class="tbl-wrap">
+                <table class="tbl">
+                  <thead><tr><th>From Q</th><th>To Q</th><th>Right</th><th>Wrong</th><th>Type</th><th /></tr></thead>
+                  <tbody>
+                    {rules.map((r, i) => (
+                      <tr key={i}>
+                        <td><input type="number" min="1" value={r.from} aria-label="From question" onInput={(e) => setRule(i, 'from', e.target.value)} /></td>
+                        <td><input type="number" min="1" value={r.to} aria-label="To question" onInput={(e) => setRule(i, 'to', e.target.value)} /></td>
+                        <td><input type="number" step="any" value={+(+r.pos).toFixed(3)} aria-label="Marks if right" onInput={(e) => setRule(i, 'pos', e.target.value)} /></td>
+                        <td><input type="number" step="any" max="0" value={+(+r.neg).toFixed(3)} aria-label="Marks if wrong" onInput={(e) => setRule(i, 'neg', e.target.value)} /></td>
+                        <td><select value={r.type} aria-label="Question type" onChange={(e) => setRule(i, 'type', e.target.value)}>{TYPES.map(([v, l]) => <option value={v}>{l}</option>)}</select></td>
+                        <td><button type="button" class="icon-btn" aria-label="Remove rule" onClick={() => setRules(rules.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <div class="row-btns">
                 <button type="button" class="btn btn-sm" onClick={() => setRules([...rules, { from: 1, to: count, pos: 4, neg: -1, type: 'mcq' }])}><Icon name="plus" size={14} /> Add rule</button>
                 <label class="check"><input type="checkbox" checked={negMcqOnly} onChange={(e) => setNegMcqOnly(e.target.checked)} /> No negative marks for MSQ and numeric</label>
               </div>
-              <p class="dim small">Question numbers run on across sections. Later rules override earlier ones. You can change a question's type during the test and any mark after it.</p>
-            </details>
-          </Card>
-        )}
-
-        <Card title="Before you start">
-          <div class="form-grid">
-            <label>Your predicted score (optional)<input type="number" step="any" value={predicted} onInput={(e) => setPredicted(e.target.value)} placeholder={`out of ${maxMarks}`} /></label>
-            <div class="field-note dim">Guessing your score first, then comparing, shows how well you judge your own preparation.</div>
-          </div>
-          {!demo && (
-            <>
-              <label class="check"><input type="checkbox" checked={keyNow} onChange={(e) => setKeyNow(e.target.checked)} /> I have the answer key now (it stays hidden during the test)</label>
-              {keyNow && <textarea rows="3" value={keyText} onInput={(e) => setKeyText(e.target.value)} placeholder="ABCDA… or B, C, 2.5:2.6, AC (one per question)" />}
-              {!keyNow && <p class="dim small">You can add the key after the test. That's the default, so you don't see the answers before you start.</p>}
-            </>
+              <p class="dim small">Question numbers run on across sections. Later rules override earlier ones.</p>
+            </li>
           )}
-        </Card>
 
-        <button class="btn btn-p btn-lg" type="submit" disabled={busy}>Start test · {count} questions · {totalMin} min</button>
+          {!demo && (
+            <li class="step">
+              <h2 class="step-h"><i>5</i>Answer key <span class="dim">· optional</span></h2>
+              <label class="check"><input type="checkbox" checked={keyNow} onChange={(e) => setKeyNow(e.target.checked)} /> I have the answer key now (it stays hidden during the test)</label>
+              {keyNow ? <label class="sr-only" for="key-now">Answer key</label> : null}
+              {keyNow ? <textarea id="key-now" rows="3" value={keyText} onInput={(e) => setKeyText(e.target.value)} placeholder="ABCDA… or B, C, 2.5:2.6, AC (one per question)" />
+                : <p class="dim small">Most people add the key after the test, so they can't see answers before they start.</p>}
+            </li>
+          )}
+        </ol>
+
+        <aside class="card summary">
+          <h2 class="label">Summary</h2>
+          <div>
+            <div class="sum-name">{demo ? 'Demo test' : title.trim() || exam.trim() || 'Custom test'}</div>
+            {!demo && title.trim() && <div class="dim small">{exam}</div>}
+          </div>
+          <div class="sum-nums">
+            <div><strong>{count}</strong><span>questions</span></div>
+            <div><strong>{totalMin}</strong><span>minutes</span></div>
+            <div><strong>{maxMarks}</strong><span>marks</span></div>
+          </div>
+          {range && <div class="sum-range"><span class="label next">Likely score</span><strong>{range}</strong><span class="dim small">from your last {past.length} {exam} test{past.length > 1 ? 's' : ''}</span></div>}
+          <label>Your own guess (optional)<input type="number" step="any" value={predicted} onInput={(e) => setPredicted(e.target.value)} placeholder={`out of ${maxMarks}`} /></label>
+          <button class="btn btn-p btn-lg" type="submit" disabled={busy}>Start the clock</button>
+          {!demo && <button type="button" class="btn" onClick={saveMine}>{presetId.startsWith('my-') ? 'Update my preset' : 'Save as preset'}</button>}
+          <p class="dim small">Once the clock starts, nothing on screen moves except the timer.</p>
+        </aside>
       </form>
     </div>
   );

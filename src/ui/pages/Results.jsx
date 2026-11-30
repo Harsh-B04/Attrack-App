@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { useAnalyses, useStore, deleteTest, toast, saveTest, getState } from '../../lib/store.js';
 import { tips, predictRank, BADGES, coachPrompt } from '../../engine/index.js';
 import { SKIP_LABEL, CONF_LABEL, CAUSES, CAUSE_LABEL } from '../../lib/presets.js';
-import { Card, Stat, Empty, Bars, Pace, Seg, Modal } from '../kit.jsx';
+import { Card, Stat, Empty, Bars, Pace, Seg, Modal, Tabs, LostBars } from '../kit.jsx';
 import { buildReport } from './Shared.jsx';
 import { SnapImage } from './Snap.jsx';
 import { api, uploadSnaps, snapsPending } from '../../lib/store.js';
@@ -10,23 +10,33 @@ import { mmss, dur, fmtDate, nOr, cls, download, questionsCSV, nav } from '../..
 
 const B = Object.fromEntries(BADGES.map((b) => [b.id, b]));
 const IDEAL = { high: 90, medium: 65, low: 40, tukka: 25 };
-const CONF_COLOR = { high: 'var(--good)', medium: 'var(--acc)', low: 'var(--warn)', tukka: 'var(--guess)' };
+const CONF_COLOR = { high: 'var(--ac)', medium: 'var(--ac)', low: 'var(--warn)', tukka: 'var(--gs)' };
 
 export const Tips = ({ list }) => (
-  <ul class="tips">{list.map((t) => <li key={t.title} class={`t-${t.tone}`}><strong>{t.title}</strong><span>{t.body}</span></li>)}</ul>
+  <ol class="next-list">{list.map((t) => <li key={t.title}><strong>{t.title}</strong><span>{t.body}</span></li>)}</ol>
 );
+
+const calLine = (cal) => {
+  const off = ['high', 'medium', 'low', 'tukka'].filter((c) => cal[c].total >= 2 && cal[c].rate !== null).map((c) => ({ c, d: cal[c].rate - IDEAL[c] }));
+  if (!off.length) return 'Not enough answers at each level to judge yet.';
+  const worst = off.sort((a, b) => Math.abs(b.d) - Math.abs(a.d))[0];
+  if (Math.abs(worst.d) < 12) return 'Your confidence matches your accuracy well.';
+  if (worst.d < 0) return `When you feel "${CONF_LABEL[worst.c]}", you're right less often than you think (${cal[worst.c].rate}%).`;
+  return worst.c === 'tukka' ? `Your tukka guesses landed more often than chance (${cal.tukka.rate}%). Some of them were probably informed guesses.` : `Your "${CONF_LABEL[worst.c]}" answers are right more often than you expect (${cal[worst.c].rate}%). Trust them more.`;
+};
 
 export const Calibration = ({ cal }) => (
   <>
     <Bars bars={['high', 'medium', 'low', 'tukka'].map((c) => ({ label: `${CONF_LABEL[c]} (${cal[c].total})`, value: cal[c].rate, color: CONF_COLOR[c], ref: IDEAL[c] }))} />
-    <p class="dim small">Bars show how often each confidence level was actually right. The white tick is roughly where a well-calibrated student lands.</p>
+    <p class="takeaway">{calLine(cal)}</p>
+    <p class="dim small">How often each confidence level was actually right. The dashed tick is roughly where a well-calibrated student lands.</p>
   </>
 );
 
 // Only worth showing when tags add something beyond the section table.
 export const hasOwnTopics = (r) => !!r.topics && (r.topics.chapter.length > 0 || r.topics.subject.some((t) => t.name !== 'Untagged' && !(r.sections || []).some((x) => x.name === t.name)));
 
-export function TopicTable({ topics, limit }) {
+export function TopicTable({ topics, limit, trend }) {
   const [level, setLevel] = useState('subject');
   const [sort, setSort] = useState('lost');
   const rows = [...(topics[level] || [])].sort((a, b) => (sort === 'accuracy' ? (a.accuracy ?? 101) - (b.accuracy ?? 101) : b[sort] - a[sort])).slice(0, limit || 999);
@@ -38,7 +48,7 @@ export function TopicTable({ topics, limit }) {
       {rows.length ? (
         <div class="tbl-wrap">
           <table class="tbl">
-            <thead><tr><th>Topic</th><th>Qs</th><th>Accuracy</th><th>Avg time</th><th>Marks lost</th><th>Main mistake</th><th>Main skip reason</th></tr></thead>
+            <thead><tr><th>Topic</th><th>Qs</th><th>Accuracy</th><th>Avg time</th><th>Marks lost</th><th>Main mistake</th><th>Main skip reason</th>{trend && <th>Trend</th>}</tr></thead>
             <tbody>{rows.map((t) => (
               <tr key={t.name}>
                 <td><strong>{t.name}</strong></td><td>{t.n}</td>
@@ -46,6 +56,7 @@ export function TopicTable({ topics, limit }) {
                 <td class={t.lost > 0 ? 't-bad' : ''}>{t.lost}</td>
                 <td class="small">{t.topCause ? CAUSE_LABEL[t.topCause] : ''}</td>
                 <td class="small">{t.topSkip ? SKIP_LABEL[t.topSkip] : ''}</td>
+                {trend && <td class={cls('small', trend[t.name] > 0 ? 't-good' : trend[t.name] < 0 ? 't-bad' : 'dim')}>{trend[t.name] === undefined ? '—' : `${trend[t.name] > 0 ? '↑ +' : trend[t.name] < 0 ? '↓ ' : ''}${trend[t.name]} pts`}</td>}
               </tr>
             ))}</tbody>
           </table>
@@ -145,49 +156,66 @@ export function Results({ id }) {
   const remove = () => { if (confirm('Delete this test? This also removes it from your other devices.')) { deleteTest(a.id); nav('/history'); } };
   const copy = async () => { await navigator.clipboard.writeText(coachPrompt([a])); toast('Prompt copied. Paste it into any AI chat.', 'good'); };
 
+  const lost = Math.round(a.questions.reduce((t, q) => t + (q.marks < 0 ? -q.marks : 0), 0) * 100) / 100;
+  const topLost = !a.pending && a.topics ? [...a.topics.subject].filter((t) => t.lost > 0).sort((x, y) => y.lost - x.lost).slice(0, 6) : [];
+
   return (
     <div class="page">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="#/history">Tests</a><span aria-hidden="true">/</span><span aria-current="page">{a.title || a.exam}</span></nav>
       <header class="page-h">
         <div>
           <h1>{a.title || a.exam}</h1>
           <p class="dim">{a.exam} · {fmtDate(a.createdAt)} · {a.n} questions · {dur(a.timeUsed)} of {dur(a.duration)}</p>
         </div>
         <div class="row-btns">
-          <a class="btn" href={`#/key/${a.id}`}>{a.pending ? 'Add answer key' : 'Edit key and marks'}</a>
-          <button class="btn" onClick={() => download(`attrack-${a.date}-${a.exam}.csv`, questionsCSV([a]), 'text/csv')}>CSV</button>
+          <a class="btn" href={`#/key/${a.id}`}>{a.pending ? 'Add answer key' : 'Edit key'}</a>
           <button class="btn" onClick={copy}>Copy AI prompt</button>
-          <button class="btn" onClick={() => setSharing(true)} disabled={a.pending} title={a.pending ? 'Add the answer key first' : ''}>Share</button>
+          <button class="btn" onClick={() => download(`attrack-${a.date}-${a.exam}.csv`, questionsCSV([a]), 'text/csv')}>Export</button>
+          <button class="btn btn-p" onClick={() => setSharing(true)} disabled={a.pending} title={a.pending ? 'Add the answer key first' : ''}>Share report</button>
           <button class="btn btn-ghost-bad" onClick={remove}>Delete</button>
         </div>
       </header>
 
-      <div class="stats">
-        <Stat label="Score" value={<>{a.score}<small>/{a.maxScore}</small></>} sub={a.pending ? `${a.n - a.keyed} without key` : `${a.percent}%`} />
-        <Stat label="Accuracy" value={`${nOr(a.accuracy)}%`} sub={`${a.correct} right · ${a.wrong} wrong`} />
-        <Stat label="Attempted" value={`${a.attemptRate}%`} sub={`${a.skipped} skipped`} />
-        <Stat label="Decision quality" value={a.decisionQuality} sub="out of 100" tone={a.decisionQuality >= 85 ? 'good' : a.decisionQuality < 60 ? 'bad' : undefined} />
-        {a.predicted !== null && <Stat label="You predicted" value={a.predicted} sub={a.pending ? '' : `${a.score >= a.predicted ? '+' : ''}${Math.round((a.score - a.predicted) * 10) / 10} vs actual`} />}
-        {rank && <Stat label="Likely rank" value={`~${rank.rank.toLocaleString()}`} sub={`${rank.low.toLocaleString()}–${rank.high.toLocaleString()}${rank.extrapolated ? ' (rough)' : ''}`} />}
+      <section class="card verdict">
+        <h2 class="label next">The short version</h2>
+        {a.pending
+          ? <p class="verdict-t">Add the answer key to see how this test went. {a.n - a.keyed} questions still need a key.</p>
+          : <p class="verdict-t">You scored {a.score} out of {a.maxScore}{lost > 0 ? <> and lost <mark class="lost">{lost} mark{lost === 1 ? '' : 's'}</mark> to wrong answers</> : ' with no marks lost to wrong answers'}.{list[0] ? ` ${list[0].title}.` : ''}</p>}
+      </section>
+
+      <div class="stats six">
+        <Stat label="Score" value={<>{a.score}<small> /{a.maxScore}</small></>} sub={a.pending ? `${a.n - a.keyed} without key` : `${a.percent}%`} />
+        <Stat label="Accuracy" value={<>{nOr(a.accuracy)}<small>%</small></>} sub={`${a.correct} right · ${a.wrong} wrong`} />
+        <Stat label="Attempted" value={<>{a.attemptRate}<small>%</small></>} sub={`${a.skipped} skipped`} />
+        <Stat label="Decision quality" value={<>{a.decisionQuality}<small> /100</small></>} sub="how well you chose what to attempt" tone="ac" />
+        <Stat label="You predicted" value={a.predicted ?? '—'} sub={a.predicted === null ? 'no prediction made' : a.pending ? '' : `${a.score >= a.predicted ? '+' : ''}${Math.round((a.score - a.predicted) * 10) / 10} vs actual`} />
+        <Stat label="Likely rank" value={rank ? `~${rank.rank.toLocaleString()}` : '—'} sub={rank ? `${rank.low.toLocaleString()}–${rank.high.toLocaleString()}${rank.extrapolated ? ' (rough)' : ''}` : 'no rank data for this exam'} />
       </div>
 
       {a.badges.length > 0 && (
-        <div class="badge-strip">{a.badges.map((b) => <span key={b} class="badge-chip" title={B[b].desc}>{B[b].icon} {B[b].name}</span>)}</div>
+        <div class="badge-strip" aria-label="Badges earned">{a.badges.map((b) => <span key={b} class="badge-chip" title={B[b].desc}>{B[b].name}</span>)}</div>
       )}
 
-      <Seg value={tab} onChange={setTab} options={[['overview', 'Overview'], ['mistakes', `Review (${a.wrong + a.skipped})`], ['decisions', 'Decisions'], ['questions', 'Every question']]} />
+      <Tabs label="Report views" value={tab} onChange={setTab} options={[['overview', 'Overview'], ['mistakes', `Review · ${a.wrong + a.skipped}`], ['decisions', 'Decisions'], ['questions', 'Every question']]} />
 
-      {tab === 'overview' && a.sections.length > 0 && <Sections list={a.sections} />}
-      {tab === 'overview' && !a.pending && hasOwnTopics(a) && <TopicTable topics={a.topics} />}
       {tab === 'overview' && (
         <div class="grid2">
-          <Card title="What to work on">{list.length ? <Tips list={list} /> : <p class="dim">Nothing stood out in this test.</p>}</Card>
-          <Card title="Your pace" action={<span class="dim small">answers over time vs steady pace</span>}>
-            <Pace curve={a.curve} total={a.n} seconds={a.duration || a.timeUsed} marks={marks} />
+          <Card title="Your pace" action={<span class="dim small">answers over time vs even pace</span>}>
+            <Pace curve={a.curve} total={a.n} seconds={a.duration || a.timeUsed} marks={marks} zone={a.collapse?.at} />
             <div class="quarters">
-              {a.quarters.map((q) => <div key={q.i}><span class="dim small">Quarter {q.i + 1}</span><strong>{q.answered}</strong><span class="small">{q.accuracy === null ? '—' : `${q.accuracy}% right`}</span></div>)}
+              {a.quarters.map((q) => <div key={q.i}><span class="dim small">Quarter {q.i + 1}</span><strong>{q.answered} answered</strong><span class="small dim">{q.accuracy === null ? '—' : `${q.accuracy}% right`}</span></div>)}
             </div>
           </Card>
           {!a.pending && <Card title="Confidence vs reality"><Calibration cal={a.calibration} /></Card>}
+          <Card title="Decision quality" action={<span class="big-num sm">{a.decisionQuality}<span class="unit">/100</span></span>}>
+            <ul class="ledger">
+              <li><span>Start</span><span /><strong>100</strong></li>
+              {a.deductions.map((d, i) => <li key={i}><span class="mono">Q{d.q}</span><span class="dim">{d.why}</span><strong class="t-bad">−{d.pts}</strong></li>)}
+              {!a.deductions.length && <li><span /><span class="dim">No deductions. Every decision held up.</span><span /></li>}
+            </ul>
+          </Card>
+          {topLost.length > 0 && <Card title="Marks lost by topic"><LostBars rows={topLost.map((t) => ({ name: t.name, value: t.lost, note: t.topCause ? CAUSE_LABEL[t.topCause] : '' }))} /></Card>}
+          <Card title="What to work on">{list.length ? <Tips list={list} /> : <p class="dim">Nothing stood out in this test.</p>}</Card>
           <Card title="Focus">
             <div class="kv">
               <span>Tab switches</span><strong>{a.hiddenCount ? `${a.hiddenCount} (${dur(a.hidden)})` : 'None'}</strong>
@@ -200,6 +228,8 @@ export function Results({ id }) {
           </Card>
         </div>
       )}
+      {tab === 'overview' && a.sections.length > 0 && <Sections list={a.sections} />}
+      {tab === 'overview' && !a.pending && hasOwnTopics(a) && <TopicTable topics={a.topics} />}
 
       <ShareModal open={sharing} onClose={() => setSharing(false)} a={a} list={list} snaps={raw?.snaps} />
 
@@ -268,7 +298,7 @@ export function Results({ id }) {
               <tbody>
                 {qs.map((q) => (
                   <tr key={q.n} class={q.flag ? 'flagged' : ''}>
-                    <td>{q.n}{q.flag ? ' ⚑' : ''}</td>
+                    <td>{q.n}{q.flag ? <span class="t-warn small"> flagged</span> : ''}</td>
                     <td><span class={`res r-${q.result}`}>{q.result === 'ungraded' ? 'no key' : q.result}</span> <span class="dim small">{q.marks > 0 ? '+' : ''}{+q.marks.toFixed(2)}</span></td>
                     <td class="mono">{q.answer ?? '—'}</td><td class="mono dim">{q.first ?? '—'}</td>
                     <td class="mono dim">{key[q.n] || '—'}</td>
